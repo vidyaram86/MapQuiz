@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>World Map Quiz with Coordinate Feedback</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<style>
+  body { font-family: Arial; text-align: center; }
+  #map { height: 650px; width: 95%; margin: auto; }
+  #submit { margin-top: 10px; padding: 8px 16px; font-size: 16px; }
+  #result { margin-top: 20px; font-size: 16px; font-weight: bold; text-align: left; width: 90%; margin:auto;}
+  .lat-label, .lng-label {
+    background: rgba(255,255,255,0.9);
+    padding: 2px 4px;
+    font-size: 11px;
+    font-weight: bold;
+    border-radius: 2px;
+    pointer-events: none;
+  }
+  .highlight-label {
+    background: rgba(255,200,200,0.9);
+    font-weight: bold;
+    color: red;
+  }
+</style>
+</head>
+<body>
+
+<h1>World Map Quiz</h1>
+<p>Click on the map to mark the following places:</p>
+<ul>
+  <li>Italy</li>
+  <li>Pacific Ocean</li>
+  <li>France</li>
+  <li>Serbia</li>
+  <li>Japan</li>
+</ul>
+
+<div id="map"></div>
+<button id="submit">Finish Quiz</button>
+<div id="result"></div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+// Quiz locations
+const questions = [
+  { name: "Italy", lat: 41.8719, lng: 12.5674 },
+  { name: "Pacific Ocean", lat: 0, lng: -160 },
+  { name: "France", lat: 46.2276, lng: 2.2137 },
+  { name: "Serbia", lat: 44.0165, lng: 21.0059 },
+  { name: "Japan", lat: 36.2048, lng: 138.2529 }
+];
+
+const maxDistanceKm = 500;
+let clicks = [];
+
+const map = L.map('map', { attributionControl: false }).setView([20, 0], 2);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+
+// Draw full grid with highlighted 0°
+function addDetailedGrid() {
+  const interval = 10; 
+  for (let lat=-80; lat<=80; lat+=interval) {
+    const isZeroLat = lat===0;
+    L.polyline([[lat,-180],[lat,180]], {
+      color: isZeroLat ? 'red' : '#555',
+      weight: isZeroLat ? 2 : 1,
+      opacity: isZeroLat ? 0.9 : 0.5,
+      interactive:false
+    }).addTo(map);
+
+    L.marker([lat, -175], {interactive:false, icon:L.divIcon({
+      className: isZeroLat ? 'lat-label highlight-label':'lat-label', 
+      html:`${Math.abs(lat)}°${lat>=0?'N':'S'}`
+    })}).addTo(map);
+
+    L.marker([lat, 170], {interactive:false, icon:L.divIcon({
+      className: isZeroLat ? 'lat-label highlight-label':'lat-label', 
+      html:`${Math.abs(lat)}°${lat>=0?'N':'S'}`
+    })}).addTo(map);
+  }
+
+  for (let lng=-180; lng<=180; lng+=interval) {
+    const isZeroLng = lng===0;
+    L.polyline([[-90,lng],[90,lng]], {
+      color: isZeroLng ? 'red' : '#555',
+      weight: isZeroLng ? 2 : 1,
+      opacity: isZeroLng ? 0.9 : 0.5,
+      interactive:false
+    }).addTo(map);
+
+    L.marker([85, lng], {interactive:false, icon:L.divIcon({
+      className: isZeroLng ? 'lng-label highlight-label':'lng-label', 
+      html:`${Math.abs(lng)}°${lng>=0?'E':'W'}`
+    })}).addTo(map);
+
+    L.marker([-85, lng], {interactive:false, icon:L.divIcon({
+      className: isZeroLng ? 'lng-label highlight-label':'lng-label', 
+      html:`${Math.abs(lng)}°${lng>=0?'E':'W'}`
+    })}).addTo(map);
+  }
+}
+
+addDetailedGrid();
+
+// Haversine distance
+function distance(lat1,lng1,lat2,lng2){
+  const R=6371;
+  const dLat=(lat2-lat1)*Math.PI/180;
+  const dLng=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  const c=2*Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  return R*c;
+}
+
+// Handle clicks
+map.on('click', function(e){
+  const clickedLat = e.latlng.lat;
+  const clickedLng = e.latlng.lng;
+  clicks.push({lat:clickedLat, lng:clickedLng});
+  L.circleMarker([clickedLat, clickedLng], {radius:8,color:'blue'}).addTo(map)
+    .bindPopup(`Your click<br>Lat: ${clickedLat.toFixed(2)}, Lng: ${clickedLng.toFixed(2)}`).openPopup();
+});
+
+// Submission grading with coordinate feedback
+document.getElementById('submit').addEventListener('click', function(){
+  if(clicks.length===0){ alert("Please click on the map for all locations before submitting."); return; }
+
+  let resultsHTML="";
+  let score=0;
+  let remainingQuestions=[...questions];
+
+  clicks.forEach((click)=>{
+    let closest = null;
+    let minDist = Infinity;
+    remainingQuestions.forEach((q,i)=>{
+      const dist = distance(click.lat,click.lng,q.lat,q.lng);
+      if(dist < minDist){ minDist = dist; closest=i; }
+    });
+
+    const matchedQ = remainingQuestions[closest];
+    const distKm = minDist.toFixed(1);
+
+    if(minDist <= maxDistanceKm){
+      score++;
+      resultsHTML+=`${matchedQ.name} → Correct!<br>`;
+      resultsHTML+=`Your click: (${click.lat.toFixed(2)}, ${click.lng.toFixed(2)})<br>`;
+      resultsHTML+=`Correct coordinates: (${matchedQ.lat.toFixed(2)}, ${matchedQ.lng.toFixed(2)})<br><br>`;
+      L.circleMarker([matchedQ.lat,matchedQ.lng],{radius:8,color:'green'}).addTo(map)
+        .bindPopup(`${matchedQ.name} (Correct)<br>Lat: ${matchedQ.lat.toFixed(2)}, Lng: ${matchedQ.lng.toFixed(2)}`);
+    } else {
+      resultsHTML+=`${matchedQ.name} → Incorrect.<br>`;
+      resultsHTML+=`Your click: (${click.lat.toFixed(2)}, ${click.lng.toFixed(2)})<br>`;
+      resultsHTML+=`Correct coordinates: (${matchedQ.lat.toFixed(2)}, ${matchedQ.lng.toFixed(2)})<br><br>`;
+      L.circleMarker([matchedQ.lat,matchedQ.lng],{radius:8,color:'green'}).addTo(map)
+        .bindPopup(`${matchedQ.name} (Correct)<br>Lat: ${matchedQ.lat.toFixed(2)}, Lng: ${matchedQ.lng.toFixed(2)}`);
+    }
+
+    remainingQuestions.splice(closest,1);
+  });
+
+  resultsHTML=`<strong>Your Score: ${score} / ${questions.length}</strong><br><br>`+resultsHTML;
+  document.getElementById('result').innerHTML = resultsHTML;
+});
+</script>
+</body>
+</html>
